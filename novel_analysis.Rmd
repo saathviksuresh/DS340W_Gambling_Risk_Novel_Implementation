@@ -3,16 +3,17 @@ title: "Novel Gambling Behavior Analysis"
 author: "Saathvik Suresh"
 date: "2026-11-17"
 output:
-  pdf_document: default
   html_document: default
+  pdf_document: default
 ---
 
 ```{r setup, include=FALSE}
 library(tidyverse)
 
 ```
-
+# 1. Load data
 ```{r load-raw-data}
+#load the dataset(the 5 csv files)
 raw_sample1 <- read.csv(
   "calcdata/satoshidice_bets_matched__2012-05-02_to_2012-05-22_clean.csv"
 )
@@ -32,16 +33,13 @@ raw_sample4 <- read.csv(
 raw_sample5 <- read.csv(
   "calcdata/satoshidice_bets_matched__2013-09-11_to_2013-10-01_clean.csv"
 )
-dim(raw_sample1)
-dim(raw_sample2)
-dim(raw_sample3)
-dim(raw_sample4)
-dim(raw_sample5)
 ```
 
 # 2. Parent Paper Preprocessing
-##2.1 Core Preprocessing Functions
+
+## 2.1 Core Preprocessing Functions
 ```{r}
+# Convert transaction values from Satoshis to Bitcoin
 normalizeToBitcoin <- function(user_bets) {
   user_bets %>% 
     mutate(
@@ -50,6 +48,7 @@ normalizeToBitcoin <- function(user_bets) {
     )
 }
 
+# Calculate individual and cumulative betting outcomes
 aggregateUser <- function(user_bets) {
   user_bets %>% 
     mutate(
@@ -72,6 +71,7 @@ aggregateUser <- function(user_bets) {
     )
 }
 
+# Generate variables describing the subsequent bet
 addlag <- function(user_bets) {
   user_bets %>% 
     mutate(
@@ -82,6 +82,7 @@ addlag <- function(user_bets) {
     )
 }
 ```
+
 ## 2.2 Winning Probability Lookup
 ```{r}
 # Game table used in the parent paper to map odds to implied win probability
@@ -131,8 +132,12 @@ pwin_to_prob <- c(
   type_convert()
 
 ```
-##2.3 User-Level Transaction Preparation
+
+## 2.3 User-Level Transaction Preparation
 ```{r user-preparation}
+# Prepare individual player transactions using the
+# preprocessing framework from Sandor and Bako (2024)
+
 extractAndPrepareUser <- function(x, ...) {
   
   ret <- x %>%
@@ -290,26 +295,25 @@ prepare_user_table <- function(user_bets_matched, min_games = 2, ...) {
     ungroup()
 }
 ```
+
 ## 2.4 Apply Preprocessing to Samples
 ```{r}
+# Apply the parent paper's transaction preprocessing framework
+# independently to each of the five samples
+
 prepared_sample1 <- prepare_user_table(raw_sample1)
 prepared_sample2 <- prepare_user_table(raw_sample2)
 prepared_sample3 <- prepare_user_table(raw_sample3)
 prepared_sample4 <- prepare_user_table(raw_sample4)
 prepared_sample5 <- prepare_user_table(raw_sample5)
-
-dim(prepared_sample1)
-dim(prepared_sample2)
-dim(prepared_sample3)
-dim(prepared_sample4)
-dim(prepared_sample5)
-
-
 ```
+
 # 3. Construct Player Active-Day Timelines
 
 ## 3.1 Test Active-Day Mapping on Samples
 ```{r}
+# Convert transaction timestamps into dates and assign each
+# player a sequential active-day index based on gambling activity
 create_active_day_map <- function(prepared_sample) {
   prepared_sample %>%
     mutate(
@@ -323,19 +327,15 @@ create_active_day_map <- function(prepared_sample) {
     ungroup()
 }
 
+# Construct active-day maps for each of the five samples
 active_day_map_sample1 <- create_active_day_map(prepared_sample1)
 active_day_map_sample2 <- create_active_day_map(prepared_sample2)
 active_day_map_sample3 <- create_active_day_map(prepared_sample3)
 active_day_map_sample4 <- create_active_day_map(prepared_sample4)
 active_day_map_sample5 <- create_active_day_map(prepared_sample5)
 
-head(active_day_map_sample1, 20)
-head(active_day_map_sample2, 20)
-head(active_day_map_sample3, 20)
-head(active_day_map_sample4, 20)
-head(active_day_map_sample5, 20)
-```
 
+```
 
 ## 3.2 Parent-Paper Player Eligibility
 ```{r}
@@ -366,6 +366,9 @@ parent_datemap_sample5 <- create_parent_datemap(prepared_sample5)
 ```
 
 ```{r}
+# Identify players satisfying the parent paper's
+# calendar-based eligibility criteria
+
 get_parent_eligible_players <- function(active_day_map) {
 
   sample_end <- max(active_day_map$date)
@@ -382,95 +385,31 @@ get_parent_eligible_players <- function(active_day_map) {
     )
 }
 
+# Identify eligible players independently for each sample
 eligible_sample1 <- get_parent_eligible_players(active_day_map_sample1)
 eligible_sample2 <- get_parent_eligible_players(active_day_map_sample2)
 eligible_sample3 <- get_parent_eligible_players(active_day_map_sample3)
 eligible_sample4 <- get_parent_eligible_players(active_day_map_sample4)
 eligible_sample5 <- get_parent_eligible_players(active_day_map_sample5)
 
-tibble(
-  sample = 1:5,
-  eligible_players = c(
-    nrow(eligible_sample1),
-    nrow(eligible_sample2),
-    nrow(eligible_sample3),
-    nrow(eligible_sample4),
-    nrow(eligible_sample5)
-  )
-)
-```
-
-
-
-```{r}
-count_cluster_eligible <- function(eligible_players, active_day_map) {
-  active_day_map %>%
-    semi_join(eligible_players, by = "userID") %>%
-    group_by(userID) %>%
-    summarise(
-      total_active_days = max(active_day),
-      .groups = "drop"
-    ) %>%
-    filter(total_active_days >= 4) %>%
-    summarise(
-      cluster_eligible_players = n()
-    )
-}
-
-tibble(
-  sample = 1:5,
-  cluster_eligible_players = c(
-    count_cluster_eligible(eligible_sample1, active_day_map_sample1)$cluster_eligible_players,
-    count_cluster_eligible(eligible_sample2, active_day_map_sample2)$cluster_eligible_players,
-    count_cluster_eligible(eligible_sample3, active_day_map_sample3)$cluster_eligible_players,
-    count_cluster_eligible(eligible_sample4, active_day_map_sample4)$cluster_eligible_players,
-    count_cluster_eligible(eligible_sample5, active_day_map_sample5)$cluster_eligible_players
-  )
-)
 ```
 
 # 4. Sample Construction
 
-## 4.1 Sample 1 Construction
+## 4.1 Samples 1-5 Construction
 ```{r}
-analysis_players_sample1 <- active_day_map_sample1 %>%
-  semi_join(eligible_sample1, by = "userID") %>%
-  group_by(userID) %>%
-  filter(max(active_day) >= 4) %>%
-  ungroup()
+# Construct observation and target datasets for eligible players
 
-
-transactions_with_day_sample1 <- prepared_sample1 %>%
-  mutate(
-    date = as.POSIXct(time_bet, origin = "1970-01-01") %>%
-      as.Date()
-  ) %>%
-  inner_join(
-    analysis_players_sample1 %>%
-      select(userID, date, active_day),
-    by = c("userID", "date")
-  )
-
-
-observation_sample1 <- transactions_with_day_sample1 %>%
-  filter(active_day %in% 1:3)
-
-target_sample1 <- transactions_with_day_sample1 %>%
-  filter(active_day %in% 4:10)
-
-n_distinct(observation_sample1$userID)
-n_distinct(target_sample1$userID)
-```
-## 4.2 Application to Samples
-```{r}
 create_analysis_sets <- function(prepared_sample, active_day_map, eligible_players) {
-
+  # Retain eligible players with at least four active gambling days
   analysis_players <- active_day_map %>%
     semi_join(eligible_players, by = "userID") %>%
     group_by(userID) %>%
     filter(max(active_day) >= 4) %>%
     ungroup()
 
+  # Join prepared transactions with their corresponding
+  # active-day indices for eligible players
   transactions_with_day <- prepared_sample %>%
     mutate(
       date = as.POSIXct(time_bet, origin = "1970-01-01") %>%
@@ -481,10 +420,11 @@ create_analysis_sets <- function(prepared_sample, active_day_map, eligible_playe
         select(userID, date, active_day),
       by = c("userID", "date")
     )
-
+  
+  # Use the first three active days for predictor feature engineering
   observation_set <- transactions_with_day %>%
     filter(active_day %in% 1:3)
-
+  
   target_set <- transactions_with_day %>%
     filter(active_day %in% 4:10)
 
@@ -494,7 +434,7 @@ create_analysis_sets <- function(prepared_sample, active_day_map, eligible_playe
   )
 }
 
-
+# Apply the sample construction procedure to all five samples
 sets_sample1 <- create_analysis_sets(
   prepared_sample1,
   active_day_map_sample1,
@@ -524,37 +464,22 @@ sets_sample5 <- create_analysis_sets(
   active_day_map_sample5,
   eligible_sample5
 )
-
-
-tibble(
-  sample = 1:5,
-  observation_players = c(
-    n_distinct(sets_sample1$observation$userID),
-    n_distinct(sets_sample2$observation$userID),
-    n_distinct(sets_sample3$observation$userID),
-    n_distinct(sets_sample4$observation$userID),
-    n_distinct(sets_sample5$observation$userID)
-  ),
-  target_players = c(
-    n_distinct(sets_sample1$target$userID),
-    n_distinct(sets_sample2$target$userID),
-    n_distinct(sets_sample3$target$userID),
-    n_distinct(sets_sample4$target$userID),
-    n_distinct(sets_sample5$target$userID)
-  )
-)
 ```
 
 # 5. Construct Casual/Intensive Clustering Target
 
 ## 5.1 Build Target-Period Clustering Features
 ```{r}
+# Construct player-level behavioral features from the
+# target period (active days 4-10)
 create_target_stats <- function(target_set) {
   target_set %>%
+    # Transform wager values and calculate net betting outcomes
     mutate(
       log10_bet_value = log10(bet_value),
       payout_value = answer_value - bet_value
     ) %>%
+    # Aggregate target-period transactions at the player level
     group_by(userID) %>%
     summarise(
       ngames = log10(n()),
@@ -569,34 +494,29 @@ create_target_stats <- function(target_set) {
     )
 }
 
+# Construct target-period clustering features for all five samples
 target_stats_sample1 <- create_target_stats(sets_sample1$target)
 target_stats_sample2 <- create_target_stats(sets_sample2$target)
 target_stats_sample3 <- create_target_stats(sets_sample3$target)
 target_stats_sample4 <- create_target_stats(sets_sample4$target)
 target_stats_sample5 <- create_target_stats(sets_sample5$target)
 
-tibble(
-  sample = 1:5,
-  target_rows = c(
-    nrow(target_stats_sample1),
-    nrow(target_stats_sample2),
-    nrow(target_stats_sample3),
-    nrow(target_stats_sample4),
-    nrow(target_stats_sample5)
-  )
-)
 ```
 
 ## 5.2 Create Training Clustering Dataset
 ```{r}
+# Combine target-period behavioral statistics from Samples 1-3
+# to construct the training dataset for trimmed k-means clustering
 target_stats_train <- bind_rows(
   target_stats_sample1 %>% mutate(sample = 1),
   target_stats_sample2 %>% mutate(sample = 2),
   target_stats_sample3 %>% mutate(sample = 3)
 )
 ```
+
 ## 5.3 Fit Training Clustering Model
 ```{r}
+# Define the eight behavioral features used for clustering
 clustering_vars <- c(
   "ngames",
   "ndays",
@@ -608,6 +528,8 @@ clustering_vars <- c(
   "payout_total"
 )
 
+# Standardize clustering features to prevent variables with
+# larger numerical scales from disproportionately influencing clustering
 scaled_target_train <- scale(
   target_stats_train %>%
     select(all_of(clustering_vars))
@@ -615,13 +537,15 @@ scaled_target_train <- scale(
 
 set.seed(123)
 
+# Fit trimmed k-means using two clusters, a 1% trimming
+# proportion, and 100 runs with different initializations
 km_train <- trimcluster::trimkmeans(
   scaled_target_train,
   k = 2,
   trim = 0.01,
   runs = 100
 )
-
+# Display the training cluster distribution, including trimmed observations
 table(km_train$classification)
 ```
 
@@ -659,6 +583,7 @@ table(clustered_train$target, useNA = "ifany")
 ```{r}
 km_train$means
 ```
+
 ## 5.5 Assign Test Players to Training Clusters
 ```{r}
 train_center <- attr(scaled_target_train, "scaled:center")
@@ -698,8 +623,11 @@ target_stats_sample4 <- target_stats_sample4 %>%
 
 table(target_stats_sample4$target)
 ```
+
 ## 5.6 Assign Validation Players to Training Clusters
 ```{r}
+# Standardize validation clustering features using
+# the training means and standard deviations
 scaled_target_sample5 <- scale(
   target_stats_sample5 %>%
     select(all_of(clustering_vars)),
@@ -707,6 +635,8 @@ scaled_target_sample5 <- scale(
   scale = train_scale
 )
 
+# Assign validation players to the nearest training cluster
+# and generate their corresponding target labels
 target_stats_sample5 <- target_stats_sample5 %>%
   mutate(
     cluster = assign_nearest_cluster(
@@ -720,6 +650,7 @@ target_stats_sample5 <- target_stats_sample5 %>%
     )
   )
 
+# Display the validation sample target distribution
 table(target_stats_sample5$target)
 ```
 
@@ -727,6 +658,8 @@ table(target_stats_sample5$target)
 
 ## 6.1 Static Features
 ```{r}
+# Construct player-level static behavioral features using
+# the first three active gambling days
 create_static_features <- function(observation_set) {
   observation_set %>%
     mutate(
@@ -746,25 +679,18 @@ create_static_features <- function(observation_set) {
     )
 }
 
+# Construct static behavioral features for all five samples
 static_sample1 <- create_static_features(sets_sample1$observation)
 static_sample2 <- create_static_features(sets_sample2$observation)
 static_sample3 <- create_static_features(sets_sample3$observation)
 static_sample4 <- create_static_features(sets_sample4$observation)
 static_sample5 <- create_static_features(sets_sample5$observation)
-
-tibble(
-  sample = 1:5,
-  static_rows = c(
-    nrow(static_sample1),
-    nrow(static_sample2),
-    nrow(static_sample3),
-    nrow(static_sample4),
-    nrow(static_sample5)
-  )
-)
 ```
+
 ## 6.2 Temporal Features
 ```{r}
+# Construct temporal behavioral features capturing changes
+# and variability across the first three active gambling days
 create_temporal_features <- function(observation_set) {
 
   daily_temporal <- observation_set %>%
@@ -814,30 +740,14 @@ create_temporal_features <- function(observation_set) {
     )
 }
 
+# Construct temporal behavioral features for all five samples
 temporal_sample1 <- create_temporal_features(sets_sample1$observation)
 temporal_sample2 <- create_temporal_features(sets_sample2$observation)
 temporal_sample3 <- create_temporal_features(sets_sample3$observation)
 temporal_sample4 <- create_temporal_features(sets_sample4$observation)
 temporal_sample5 <- create_temporal_features(sets_sample5$observation)
-
-tibble(
-  sample = 1:5,
-  temporal_rows = c(
-    nrow(temporal_sample1),
-    nrow(temporal_sample2),
-    nrow(temporal_sample3),
-    nrow(temporal_sample4),
-    nrow(temporal_sample5)
-  ),
-  missing_values = c(
-    sum(is.na(temporal_sample1)),
-    sum(is.na(temporal_sample2)),
-    sum(is.na(temporal_sample3)),
-    sum(is.na(temporal_sample4)),
-    sum(is.na(temporal_sample5))
-  )
-)
 ```
+
 # 7. Construct Modeling Datasets
 
 ## 7.1 Combine Features and Targets
@@ -888,14 +798,12 @@ validation_master <- static_sample5 %>%
     by = "userID"
   )
 
-dim(train_master)
-dim(test_master)
-dim(validation_master)
 
 table(train_master$target)
 table(test_master$target)
 table(validation_master$target)
 ```
+
 ## 7.2 Create Static, Temporal, and Combined Model Tables
 ```{r}
 # Make Intensive the positive class consistently
@@ -909,7 +817,7 @@ validation_master <- validation_master %>%
   mutate(target = factor(target, levels = c("Casual", "Intensive")))
 
 
-# Static model tables
+# Construct model tables containing the seven static predictors
 static_train <- train_master %>%
   select(target, starts_with("static_"))
 
@@ -920,7 +828,7 @@ static_validation <- validation_master %>%
   select(target, starts_with("static_"))
 
 
-# Temporal model tables
+# Construct model tables containing the eight temporal predictors
 temporal_train <- train_master %>%
   select(target, starts_with("temporal_"))
 
@@ -940,36 +848,31 @@ combined_test <- test_master %>%
 
 combined_validation <- validation_master %>%
   select(target, starts_with("static_"), starts_with("temporal_"))
-
-
-dim(static_train)
-dim(temporal_train)
-dim(combined_train)
 ```
 
 # 8. Logistic Regression Analysis
 
 ## 8.1 Fit Static, Temporal, and Combined Models
-
 ```{r}
+# Fit Logistic Regression using the seven static predictors
 logit_static <- glm(
   target ~ .,
   data = static_train,
   family = binomial
 )
-
+# Fit Logistic Regression using the eight temporal predictors
 logit_temporal <- glm(
   target ~ .,
   data = temporal_train,
   family = binomial
 )
-
+# Fit Logistic Regression using all fifteen predictors
 logit_combined <- glm(
   target ~ .,
   data = combined_train,
   family = binomial
 )
-
+# Display coefficient estimates and model fit statistics
 summary(logit_static)
 summary(logit_temporal)
 summary(logit_combined)
@@ -994,15 +897,8 @@ combined_test_prob <- predict(
   newdata = combined_test,
   type = "response"
 )
-
-head(static_test_prob)
-head(temporal_test_prob)
-head(combined_test_prob)
-
-range(static_test_prob)
-range(temporal_test_prob)
-range(combined_test_prob)
 ```
+
 ## 8.3 Test-Set ROC AUC and AUPRC
 ```{r}
 # Actual Sample 4 labels
@@ -1071,6 +967,7 @@ logit_test_results <- tibble(
 
 logit_test_results
 ```
+
 ## 8.4 Logistic Regression Model-Fit Comparison
 ```{r}
 # AIC comparison
@@ -1225,7 +1122,6 @@ logit_validation_results
 ```
 
 ## 8.6 Logistic Regression Results Summary
-
 ```{r}
 # Extract AIC values
 aic_results <- tibble(
@@ -1281,10 +1177,10 @@ logit_summary <- logit_summary %>%
 
 logit_summary
 ```
+
 # 9. Random Forest Analysis
 
 ## 9.1 Fit Static, Temporal, and Combined Random Forest Models
-
 ```{r}
 rf_static <- ranger::ranger(
   target ~ .,
@@ -1314,8 +1210,8 @@ rf_static
 rf_temporal
 rf_combined
 ```
-## 9.2 Test-Set Performance
 
+## 9.2 Test-Set Performance
 ```{r}
 rf_static_test_prob <- predict(
   rf_static,
@@ -1401,8 +1297,8 @@ rf_test_results <- tibble(
 
 rf_test_results
 ```
-## 9.3 Validation-Set Performance
 
+## 9.3 Validation-Set Performance
 ```{r}
 rf_static_validation_prob <- predict(
   rf_static,
@@ -1494,8 +1390,8 @@ rf_validation_results <- tibble(
 
 rf_validation_results
 ```
-## 9.4 Random Forest Results Summary
 
+## 9.4 Random Forest Results Summary
 ```{r}
 rf_summary <- tibble(
   feature_set = c("Static", "Temporal", "Combined"),
@@ -1534,7 +1430,6 @@ rf_summary
 # 10. XGBoost Analysis
 
 ## 10.1 Fit Static, Temporal, and Combined XGBoost Models
-
 ```{r}
 xgb_static <- xgboost::xgboost(
   x = static_train %>% select(-target),
@@ -1579,8 +1474,8 @@ xgb_static
 xgb_temporal
 xgb_combined
 ```
-## 10.2 Test-Set Performance
 
+## 10.2 Test-Set Performance
 ```{r}
 xgb_static_test_prob <- predict(
   xgb_static,
@@ -1668,7 +1563,6 @@ xgb_test_results
 ```
 
 ## 10.3 Validation-Set Performance
-
 ```{r}
 xgb_static_validation_prob <- predict(
   xgb_static,
@@ -1760,8 +1654,8 @@ xgb_validation_results <- tibble(
 
 xgb_validation_results
 ```
-## 10.4 XGBoost Results Summary
 
+## 10.4 XGBoost Results Summary
 ```{r}
 xgb_summary <- xgb_test_results %>%
   rename(
@@ -1779,10 +1673,10 @@ xgb_summary <- xgb_test_results %>%
 
 xgb_summary
 ```
+
 # 11. SHAP Analysis
 
 ## 11.1 Compute SHAP Values and Global Feature Importance
-
 ```{r}
 # Validation predictors used by the Combined XGBoost model
 shap_X <- combined_validation %>%
@@ -1840,9 +1734,7 @@ shap_importance <- tibble(
 shap_importance
 ```
 
-
 ## 11.2 SHAP Importance by Feature Type
-
 ```{r}
 shap_type_importance <- shap_importance %>%
   group_by(feature_type) %>%
@@ -1863,12 +1755,814 @@ shap_type_importance <- shap_importance %>%
 shap_type_importance
 ```
 
-## 11.3 SHAP Beeswarm Plot
 
+# 12. Important Diagrams and Visuals
+## 12.1 Clustering Target Representation
+```{r cluster_profiles, fig.width=10, fig.height=6, dpi=300}
+
+cluster_profiles <- as.data.frame(km_train$means) %>%
+  mutate(Cluster = c("Casual", "Intensive")) %>%
+  pivot_longer(
+    cols = -Cluster,
+    names_to = "Feature",
+    values_to = "Centroid"
+  ) %>%
+  mutate(
+    Feature = recode(
+      Feature,
+      ngames = "Number of games (log10)",
+      ndays = "Active gambling days",
+      session_per_day = "Sessions per day",
+      pwin_median = "Median winning probability",
+      pwin_width = "Winning probability range",
+      bet_mean_log10 = "Mean bet size (log10)",
+      bet_max_log10 = "Maximum bet size (log10)",
+      payout_total = "Net payout"
+    ),
+    Cluster = factor(
+      Cluster,
+      levels = c("Casual", "Intensive")
+    )
+  )
+
+# Order features by the difference between cluster centroids
+
+feature_order <- cluster_profiles %>%
+  group_by(Feature) %>%
+  summarise(
+    Difference = max(Centroid) - min(Centroid),
+    .groups = "drop"
+  ) %>%
+  arrange(Difference) %>%
+  pull(Feature)
+
+cluster_profiles$Feature <- factor(
+  cluster_profiles$Feature,
+  levels = feature_order
+)
+
+# Generate cluster profile chart
+
+ggplot(
+  cluster_profiles,
+  aes(x = Feature, y = Centroid, fill = Cluster)
+) +
+  geom_col(
+    position = position_dodge(width = 0.8),
+    width = 0.7
+  ) +
+  geom_hline(
+    yintercept = 0,
+    color = "gray40",
+    linewidth = 0.5
+  ) +
+  coord_flip() +
+  scale_fill_manual(
+    values = c(
+      "Casual" = "#78909C",
+      "Intensive" = "#C44E52"
+    )
+  ) +
+  labs(
+    title = "Behavioral Profiles of Gambling Clusters",
+    subtitle = "Target-period standardized cluster centroids",
+    x = NULL,
+    y = "Standardized centroid value",
+    fill = NULL,
+    caption = paste(
+      "Casual: n = 328 | Intensive: n = 297",
+      "| Trimmed observations: n = 7"
+    )
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 17),
+    plot.subtitle = element_text(size = 12),
+    legend.position = "top",
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.text.y = element_text(size = 11),
+    plot.caption = element_text(color = "gray40")
+  )
+
+```
+
+## 12.2 ROC-AUC Performance Comparison
+```{r roc_auc_comparison, fig.width=12, fig.height=6, dpi=300}
+
+# Combine existing model performance results
+model_performance <- bind_rows(
+  logit_summary %>%
+    mutate(Model = "Logistic Regression"),
+  rf_summary %>%
+    mutate(Model = "Random Forest"),
+  xgb_summary %>%
+    mutate(Model = "XGBoost")
+) %>%
+  select(
+    Model,
+    feature_set,
+    Test_ROC_AUC,
+    Validation_ROC_AUC,
+    Test_AUPRC,
+    Validation_AUPRC
+  ) %>%
+  mutate(
+    Model = factor(
+      Model,
+      levels = c(
+        "Logistic Regression",
+        "Random Forest",
+        "XGBoost"
+      )
+    ),
+    feature_set = factor(
+      feature_set,
+      levels = c("Static", "Temporal", "Combined")
+    )
+  )
+
+# Restructure ROC-AUC results for visualization
+roc_plot_data <- model_performance %>%
+  select(
+    Model,
+    feature_set,
+    Test_ROC_AUC,
+    Validation_ROC_AUC
+  ) %>%
+  pivot_longer(
+    cols = c(Test_ROC_AUC, Validation_ROC_AUC),
+    names_to = "Dataset",
+    values_to = "ROC_AUC"
+  ) %>%
+  mutate(
+    Dataset = recode(
+      Dataset,
+      Test_ROC_AUC = "Test Set",
+      Validation_ROC_AUC = "Validation Set"
+    ),
+    Dataset = factor(
+      Dataset,
+      levels = c("Test Set", "Validation Set")
+    )
+  )
+
+# Generate ROC-AUC comparison chart
+ggplot(
+  roc_plot_data,
+  aes(x = Model, y = ROC_AUC, fill = feature_set)
+) +
+  geom_col(
+    position = position_dodge(width = 0.85),
+    width = 0.75
+  ) +
+  geom_text(
+    aes(label = sprintf("%.3f", ROC_AUC)),
+    position = position_dodge(width = 0.85),
+    vjust = -0.5,
+    size = 3.5
+  ) +
+  geom_hline(
+    yintercept = 0.5,
+    linetype = "dashed",
+    color = "gray40"
+  ) +
+  facet_wrap(~ Dataset, nrow = 1) +
+  scale_fill_manual(
+    values = c(
+      "Static" = "#4682B4",
+      "Temporal" = "#D98E32",
+      "Combined" = "#8055B5"
+    )
+  ) +
+  scale_y_continuous(
+    limits = c(0, 1),
+    breaks = seq(0, 1, 0.2)
+  ) +
+  labs(
+    title = "ROC-AUC Performance by Model and Feature Set",
+    subtitle = "Comparison across test and validation datasets",
+    x = NULL,
+    y = "ROC-AUC",
+    fill = "Feature Set",
+    caption = "Dashed line indicates chance-level discrimination (ROC-AUC = 0.5)."
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 17),
+    plot.subtitle = element_text(size = 12),
+    legend.position = "top",
+    strip.text = element_text(face = "bold", size = 13),
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.text.x = element_text(size = 10),
+    plot.caption = element_text(color = "gray40")
+  )
+
+```
+
+## 12.3 AUPRC Performance Comparison
+```{r auprc_comparison, fig.width=12, fig.height=6, dpi=300}
+
+# Restructure AUPRC results for visualization
+
+auprc_plot_data <- model_performance %>%
+  select(
+    Model,
+    feature_set,
+    Test_AUPRC,
+    Validation_AUPRC
+  ) %>%
+  pivot_longer(
+    cols = c(Test_AUPRC, Validation_AUPRC),
+    names_to = "Dataset",
+    values_to = "AUPRC"
+  ) %>%
+  mutate(
+    Dataset = recode(
+      Dataset,
+      Test_AUPRC = "Test Set",
+      Validation_AUPRC = "Validation Set"
+    ),
+    Dataset = factor(
+      Dataset,
+      levels = c("Test Set", "Validation Set")
+    )
+  )
+
+# Calculate dataset-specific AUPRC baselines
+
+auprc_baselines <- tibble(
+  Dataset = factor(
+    c("Test Set", "Validation Set"),
+    levels = c("Test Set", "Validation Set")
+  ),
+  Baseline = c(
+    mean(test_actual == "Intensive"),
+    mean(validation_actual == "Intensive")
+  )
+)
+
+# Generate AUPRC comparison chart
+
+ggplot(
+  auprc_plot_data,
+  aes(x = Model, y = AUPRC, fill = feature_set)
+) +
+  geom_col(
+    position = position_dodge(width = 0.85),
+    width = 0.75
+  ) +
+  geom_text(
+    aes(label = sprintf("%.3f", AUPRC)),
+    position = position_dodge(width = 0.85),
+    vjust = -0.5,
+    size = 3.5
+  ) +
+  geom_hline(
+    data = auprc_baselines,
+    aes(yintercept = Baseline),
+    linetype = "dashed",
+    color = "gray40",
+    inherit.aes = FALSE
+  ) +
+  facet_wrap(~ Dataset, nrow = 1) +
+  scale_fill_manual(
+    values = c(
+      "Static" = "#4682B4",
+      "Temporal" = "#D98E32",
+      "Combined" = "#8055B5"
+    )
+  ) +
+  scale_y_continuous(
+    limits = c(0, 1),
+    breaks = seq(0, 1, 0.2)
+  ) +
+  labs(
+    title = "AUPRC Performance by Model and Feature Set",
+    subtitle = "Comparison across test and validation datasets",
+    x = NULL,
+    y = "AUPRC",
+    fill = "Feature Set",
+    caption = paste(
+      "Dashed lines indicate baseline AUPRC",
+      "based on Intensive class prevalence."
+    )
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 17),
+    plot.subtitle = element_text(size = 12),
+    legend.position = "top",
+    strip.text = element_text(face = "bold", size = 13),
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.text.x = element_text(size = 10),
+    plot.caption = element_text(color = "gray40")
+  )
+
+```
+
+
+## 12.4 Incremental ROC-AUC from Adding Temporal Features
+```{r incremental_roc_auc, fig.width=11, fig.height=5.5, dpi=300}
+
+incremental_roc <- model_performance %>%
+  select(Model, feature_set, Test_ROC_AUC, Validation_ROC_AUC) %>%
+  pivot_longer(
+    cols = c(Test_ROC_AUC, Validation_ROC_AUC),
+    names_to = "Dataset",
+    values_to = "ROC_AUC"
+  ) %>%
+  mutate(
+    Dataset = recode(
+      Dataset,
+      Test_ROC_AUC = "Test Set",
+      Validation_ROC_AUC = "Validation Set"
+    )
+  ) %>%
+  select(Model, feature_set, Dataset, ROC_AUC) %>%
+  pivot_wider(
+    names_from = feature_set,
+    values_from = ROC_AUC
+  ) %>%
+  mutate(
+    Increment = Combined - Static,
+    Change = case_when(
+      Increment > 0 ~ "Improvement",
+      Increment < 0 ~ "Decline",
+      TRUE ~ "No Change"
+    ),
+    Dataset = factor(Dataset, levels = c("Test Set", "Validation Set")),
+    Model = factor(
+      Model,
+      levels = c("Logistic Regression", "Random Forest", "XGBoost")
+    )
+  )
+
+ggplot(
+  incremental_roc,
+  aes(x = Model, y = Increment, fill = Change)
+) +
+  geom_col(width = 0.7) +
+  geom_hline(
+    yintercept = 0,
+    color = "gray40",
+    linewidth = 0.5
+  ) +
+  geom_text(
+    aes(
+      label = sprintf("%+.3f", Increment),
+      vjust = if_else(Increment >= 0, -0.5, 1.3)
+    ),
+    size = 3.5
+  ) +
+  facet_wrap(~ Dataset, nrow = 1) +
+  scale_fill_manual(
+    values = c(
+      "Improvement" = "#2E8B57",
+      "Decline" = "#C44E52",
+      "No Change" = "#808080"
+    )
+  ) +
+  scale_y_continuous(
+    limits = c(-0.05, 0.05),
+    breaks = seq(-0.05, 0.05, by = 0.01)
+  ) +
+  labs(
+    title = "Incremental ROC-AUC from Adding Temporal Features",
+    subtitle = "Observed performance change (Combined − Static)",
+    x = NULL,
+    y = expression(Delta*" ROC-AUC"),
+    fill = NULL,
+    caption = "Positive values indicate improved ROC-AUC after adding temporal features."
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 17),
+    plot.subtitle = element_text(size = 12),
+    legend.position = "top",
+    strip.text = element_text(face = "bold", size = 12),
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.text.x = element_text(size = 10),
+    plot.caption = element_text(color = "gray40")
+  )
+```
+
+# 12.5 Incremental AUPRC from Adding Temporal Features
+```{r incremental_auprc, fig.width=11, fig.height=5.5, dpi=300}
+
+incremental_auprc <- model_performance %>%
+  select(Model, feature_set, Test_AUPRC, Validation_AUPRC) %>%
+  pivot_longer(
+    cols = c(Test_AUPRC, Validation_AUPRC),
+    names_to = "Dataset",
+    values_to = "AUPRC"
+  ) %>%
+  mutate(
+    Dataset = recode(
+      Dataset,
+      Test_AUPRC = "Test Set",
+      Validation_AUPRC = "Validation Set"
+    )
+  ) %>%
+  select(Model, feature_set, Dataset, AUPRC) %>%
+  pivot_wider(
+    names_from = feature_set,
+    values_from = AUPRC
+  ) %>%
+  mutate(
+    Increment = Combined - Static,
+    Change = case_when(
+      Increment > 0 ~ "Improvement",
+      Increment < 0 ~ "Decline",
+      TRUE ~ "No Change"
+    ),
+    Dataset = factor(Dataset, levels = c("Test Set", "Validation Set")),
+    Model = factor(
+      Model,
+      levels = c("Logistic Regression", "Random Forest", "XGBoost")
+    )
+  )
+
+ggplot(
+  incremental_auprc,
+  aes(x = Model, y = Increment, fill = Change)
+) +
+  geom_col(width = 0.7) +
+  geom_hline(
+    yintercept = 0,
+    color = "gray40",
+    linewidth = 0.5
+  ) +
+  geom_text(
+    aes(
+      label = sprintf("%+.3f", Increment),
+      vjust = if_else(Increment >= 0, -0.5, 1.3)
+    ),
+    size = 3.5
+  ) +
+  facet_wrap(~ Dataset, nrow = 1) +
+  scale_fill_manual(
+    values = c(
+      "Improvement" = "#2E8B57",
+      "Decline" = "#C44E52",
+      "No Change" = "#808080"
+    )
+  ) +
+  scale_y_continuous(
+    limits = c(-0.05, 0.05),
+    breaks = seq(-0.05, 0.05, by = 0.01)
+  ) +
+  labs(
+    title = "Incremental AUPRC from Adding Temporal Features",
+    subtitle = "Observed performance change (Combined − Static)",
+    x = NULL,
+    y = expression(Delta*" AUPRC"),
+    fill = NULL,
+    caption = "Positive values indicate improved AUPRC after adding temporal features."
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 17),
+    plot.subtitle = element_text(size = 12),
+    legend.position = "top",
+    strip.text = element_text(face = "bold", size = 12),
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.text.x = element_text(size = 10),
+    plot.caption = element_text(color = "gray40")
+  )
+
+```
+## 12.6 Global SHAP Feature Importance
+```{r global_shap_importance, fig.width=10, fig.height=8, dpi=300}
+
+# Prepare existing SHAP importance results
+
+shap_plot_data <- shap_importance %>%
+  mutate(
+    Feature = recode(
+      feature,
+      static_ngames = "Number of games",
+      static_pwin_width = "Winning probability range",
+      static_session_per_day = "Sessions per day",
+      static_pwin_median = "Median winning probability",
+      static_bet_max_log10 = "Maximum bet size",
+      static_bet_mean_log10 = "Mean bet size",
+      static_payout_total = "Net payout",
+      temporal_ngames_variability = "Game count variability",
+      temporal_bet_mean_variability = "Mean bet size variability",
+      temporal_ngames_change = "Game count change",
+      temporal_bet_max_change = "Maximum bet size change",
+      temporal_bet_mean_change = "Mean bet size change",
+      temporal_pwin_change = "Winning probability change",
+      temporal_sessions_change = "Sessions change",
+      temporal_pwin_variability = "Winning probability variability"
+    ),
+    Feature = reorder(Feature, mean_abs_shap),
+    feature_type = factor(
+      feature_type,
+      levels = c("Static", "Temporal")
+    )
+  )
+
+# Generate global SHAP importance chart
+
+ggplot(
+  shap_plot_data,
+  aes(
+    x = Feature,
+    y = mean_abs_shap,
+    fill = feature_type
+  )
+) +
+  geom_col(width = 0.7) +
+  geom_text(
+    aes(label = sprintf("%.3f", mean_abs_shap)),
+    hjust = -0.2,
+    size = 3.5
+  ) +
+  coord_flip() +
+  scale_fill_manual(
+    values = c(
+      "Static" = "#4682B4",
+      "Temporal" = "#D98E32"
+    )
+  ) +
+  scale_y_continuous(
+    limits = c(0, 0.65),
+    breaks = seq(0, 0.6, 0.1),
+    expand = expansion(mult = c(0, 0))
+  ) +
+  labs(
+    title = "Global SHAP Feature Importance",
+    subtitle = "Combined XGBoost model - Validation dataset",
+    x = NULL,
+    y = "Mean absolute SHAP value",
+    fill = "Feature Type",
+    caption = "Higher values indicate greater influence on model predictions."
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 17),
+    plot.subtitle = element_text(size = 12),
+    legend.position = "top",
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.text.y = element_text(size = 11),
+    plot.caption = element_text(color = "gray40")
+  )
+
+```
+
+## 12.7 Aggregate SHAP Importance by Feature Type
+```{r aggregate_shap_importance, fig.width=8, fig.height=6, dpi=300}
+
+# Prepare aggregate SHAP importance results
+
+shap_group_plot <- shap_type_importance %>%
+  mutate(
+    feature_type = factor(
+      feature_type,
+      levels = c("Static", "Temporal")
+    ),
+    Percentage = proportion * 100
+  )
+
+# Generate aggregate SHAP importance chart
+
+ggplot(
+  shap_group_plot,
+  aes(
+    x = feature_type,
+    y = Percentage,
+    fill = feature_type
+  )
+) +
+  geom_col(width = 0.6) +
+  geom_text(
+    aes(label = sprintf("%.1f%%", Percentage)),
+    vjust = -0.6,
+    size = 5,
+    fontface = "bold"
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Static" = "#4682B4",
+      "Temporal" = "#D98E32"
+    )
+  ) +
+  scale_x_discrete(
+    labels = c(
+      "Static" = "Static\n(7 features)",
+      "Temporal" = "Temporal\n(8 features)"
+    )
+  ) +
+  scale_y_continuous(
+    limits = c(0, 100),
+    breaks = seq(0, 100, 20),
+    labels = function(x) paste0(x, "%"),
+    expand = expansion(mult = c(0, 0.02))
+  ) +
+  labs(
+    title = "Aggregate SHAP Importance by Feature Type",
+    subtitle = "Combined XGBoost model - Validation dataset",
+    x = NULL,
+    y = "Share of total absolute SHAP importance",
+    caption = "Importance aggregated across predictors within each feature category."
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold", size = 17),
+    plot.subtitle = element_text(size = 12),
+    legend.position = "none",
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank(),
+    axis.text.x = element_text(size = 12),
+    plot.caption = element_text(color = "gray40")
+  )
+
+```
+## 12.8 SHAP Beeswarm Plot
 ```{r}
 shapviz::sv_importance(
   shap_combined,
   kind = "bee",
   max_display = 15
 )
+```
+## 12.9 Feature Correlation Heatmap
+```{r feature_correlation_heatmap, fig.width=12, fig.height=11, dpi=300}
+
+# Extract the 15 predictors from the combined training dataset
+
+correlation_features <- combined_train %>%
+  select(-target)
+
+# Calculate Pearson correlation matrix
+
+feature_correlations <- cor(
+  correlation_features,
+  method = "pearson"
+)
+
+# Define readable feature labels
+
+correlation_labels <- c(
+  static_ngames = "Number of games",
+  static_session_per_day = "Sessions per day",
+  static_pwin_median = "Median winning probability",
+  static_pwin_width = "Winning probability range",
+  static_bet_mean_log10 = "Mean bet size",
+  static_bet_max_log10 = "Maximum bet size",
+  static_payout_total = "Net payout",
+  temporal_ngames_change = "Game count change",
+  temporal_sessions_change = "Sessions change",
+  temporal_pwin_change = "Winning probability change",
+  temporal_bet_mean_change = "Mean bet size change",
+  temporal_bet_max_change = "Maximum bet size change",
+  temporal_ngames_variability = "Game count variability",
+  temporal_pwin_variability = "Winning probability variability",
+  temporal_bet_mean_variability = "Mean bet size variability"
+)
+
+# Ensure static features appear before temporal features
+
+correlation_order <- c(
+  grep("^static_", names(correlation_features), value = TRUE),
+  grep("^temporal_", names(correlation_features), value = TRUE)
+)
+
+# Convert correlation matrix into plotting format
+
+correlation_plot_data <- as.data.frame(
+  as.table(feature_correlations)
+) %>%
+  rename(
+    Feature_1 = Var1,
+    Feature_2 = Var2,
+    Correlation = Freq
+  ) %>%
+  mutate(
+    Feature_1 = factor(
+      Feature_1,
+      levels = correlation_order
+    ),
+    Feature_2 = factor(
+      Feature_2,
+      levels = rev(correlation_order)
+    )
+  )
+
+# Generate correlation heatmap
+
+ggplot(
+  correlation_plot_data,
+  aes(
+    x = Feature_1,
+    y = Feature_2,
+    fill = Correlation
+  )
+) +
+  geom_tile(
+    color = "white",
+    size = 0.4
+  ) +
+  geom_text(
+    aes(
+      label = if_else(
+        abs(Correlation) < 0.005,
+        "0.00",
+        sprintf("%.2f", Correlation)
+      ),
+      color = abs(Correlation) > 0.65
+    ),
+    size = 3
+  ) +
+  scale_color_manual(
+    values = c(
+      "TRUE" = "white",
+      "FALSE" = "black"
+    ),
+    guide = "none"
+  ) +
+  scale_fill_gradient2(
+    low = "#B2182B",
+    mid = "#F7F7F7",
+    high = "#2166AC",
+    midpoint = 0,
+    limits = c(-1, 1),
+    breaks = seq(-1, 1, 0.5),
+    name = "Pearson\nCorrelation"
+  ) +
+  geom_vline(
+    xintercept = 7.5,
+    color = "gray30",
+    size = 1
+  ) +
+  geom_hline(
+    yintercept = 8.5,
+    color = "gray30",
+    size = 1
+  ) +
+  scale_x_discrete(
+    labels = correlation_labels,
+    position = "bottom",
+    expand = expansion(add = 0.5)
+  ) +
+  scale_y_discrete(
+    labels = correlation_labels,
+    expand = expansion(add = 0.5)
+  ) +
+  coord_fixed() +
+  labs(
+    title = "Static and Temporal Feature Correlations",
+    subtitle = "Pearson correlations across the combined training predictors",
+    x = NULL,
+    y = NULL,
+    caption = paste(
+      "Dividing lines separate the seven static",
+      "and eight temporal predictors."
+    )
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      size = 17,
+      hjust = 0,
+      margin = margin(b = 8)
+    ),
+    plot.subtitle = element_text(
+      size = 12,
+      hjust = 0,
+      margin = margin(b = 15)
+    ),
+    plot.title.position = "plot",
+    plot.caption.position = "plot",
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1,
+      vjust = 1,
+      size = 10,
+      margin = margin(t = 6)
+    ),
+    axis.text.y = element_text(
+      size = 10,
+      margin = margin(r = 6)
+    ),
+    axis.ticks = element_blank(),
+    panel.grid = element_blank(),
+    legend.position = "right",
+    legend.title = element_text(size = 11),
+    legend.key.height = grid::unit(1, "cm"),
+    plot.caption = element_text(
+      color = "gray40",
+      margin = margin(t = 15)
+    ),
+    plot.margin = margin(15, 20, 15, 15)
+  )
+
 ```
